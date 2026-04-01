@@ -574,273 +574,119 @@ function MetabPage({profile,setProfile,C}) {
 }
 
 // ─── Carnet Page ──────────────────────────────────────────────────
-function CarnetPage({ carnet, setCarnet, profile, setProfile, C }) {
-
-  const [tab, setTab] = useState("mesures");
-
-  const [form, setForm] = useState({
-    date: todayStr(),
-    weight: "",
-    waist: "",
-    hips: "",
-    chest: "",
-    notes: ""
-  });
-
-  const updf = (k, v) => setForm(x => ({ ...x, [k]: v }));
-
-  function addEntry() {
-    if (!form.date) return;
-
-    const entry = { ...form, id: Date.now() };
-    Object.keys(entry).forEach(k => {
-      if (entry[k] === "") delete entry[k];
-    });
-
-    setCarnet(c =>
-      [entry, ...c.filter(e => e.date !== form.date)]
-        .sort((a, b) => b.date.localeCompare(a.date))
-    );
-
-    setForm(f => ({
-      ...f,
-      weight: "",
-      waist: "",
-      hips: "",
-      chest: "",
-      notes: ""
-    }));
-  }
-
-  const chartData = [...carnet]
-    .reverse()
-    .slice(-30)
-    .map(e => ({
-      date: fmtShort(e.date),
-      poids: e.weight ? +e.weight : undefined
-    }));
-
-  const lastW = carnet.find(e => e.weight);
-  const firstW = [...carnet].reverse().find(e => e.weight);
-
-  const delta =
-    lastW && firstW && lastW.id !== firstW.id
-      ? (+lastW.weight - +firstW.weight).toFixed(1)
-      : null;
-
-  // ✅ FIX IMC (sécurisé)
-  const bmi =
-    lastW && profile.height
-      ? (+lastW.weight / ((profile.height / 100) ** 2)).toFixed(1)
-      : null;
-
-  const tt2 = {
-    background: C.card,
-    border: `1px solid ${C.border}`,
-    borderRadius: 8,
-    fontSize: 12
-  };
-
-  const tabBtn = (id, label) => (
-    <button
-      onClick={() => setTab(id)}
-      style={{
-        flex: 1,
-        padding: "10px",
-        border: "none",
-        borderBottom: `2px solid ${tab === id ? C.accent : "transparent"}`,
-        background: "none",
-        color: tab === id ? C.accent : C.sub,
-        fontSize: 12,
-        fontFamily: "'DM Mono', monospace",
-        cursor: "pointer"
-      }}
-    >
-      {label}
-    </button>
-  );
+function CarnetPage({carnet,setCarnet,profile,setProfile,C}) {
+  const [activeView,setActiveView]=useState("mesures");
+  const tabBtnStyle=(v)=>({flex:1,padding:"10px 4px",background:"none",border:"none",borderBottom:`2px solid ${activeView===v?C.accent:"transparent"}`,color:activeView===v?C.accent:C.sub,fontSize:11,fontFamily:"'DM Mono',monospace",cursor:"pointer",transition:"all 0.2s"});
 
   return (
-    <div style={{ padding: "16px 16px 0" }}>
-
-      {/* ─── TABS ─── */}
-      <div style={{ display: "flex", marginBottom: 16, borderBottom: `1px solid ${C.border}` }}>
-        {tabBtn("mesures", "Mesures")}
-        {tabBtn("metab", "Métabolisme")}
+    <div style={{display:"flex",flexDirection:"column"}}>
+      {/* Sub-tabs */}
+      <div style={{display:"flex",borderBottom:`1px solid ${C.border}`,padding:"0 16px",background:C.bg,flexShrink:0}}>
+        {[["mesures","📏 Mesures"],["metab","⚡ Métabolisme"]].map(([v,l])=>(
+          <button key={v} style={tabBtnStyle(v)} onClick={()=>setActiveView(v)}>{l}</button>
+        ))}
       </div>
 
-      {/* ───────────────────────────── */}
-      {/* 📊 MESURES */}
-      {/* ───────────────────────────── */}
-      {tab === "mesures" && (
-        <>
-          {!profile.height && (
-            <div style={{ fontSize: 12, color: C.red, marginBottom: 10 }}>
-              ⚠️ Ajoute ta taille pour calculer l’IMC
-            </div>
-          )}
-
-          {lastW && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 14 }}>
-              <div className="card" style={{ textAlign: "center" }}>
-                <div style={{ fontSize: 22, fontWeight: 700, fontFamily: "'DM Mono'", color: C.accent }}>
-                  {lastW.weight}
-                </div>
-                <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>kg</div>
-              </div>
-
-              {bmi && (
-                <div className="card" style={{ textAlign: "center" }}>
-                  <div style={{
-                    fontSize: 22,
-                    fontWeight: 700,
-                    fontFamily: "'DM Mono'",
-                    color:
-                      bmi < 18.5 ? C.carbs :
-                      bmi < 25 ? C.green :
-                      bmi < 30 ? C.kcal : C.red
-                  }}>
-                    {bmi}
-                  </div>
-                  <div style={{ fontSize: 10, color: C.muted }}>IMC</div>
-                </div>
-              )}
-
-              {delta && (
-                <div className="card" style={{ textAlign: "center" }}>
-                  <div style={{
-                    fontSize: 22,
-                    fontWeight: 700,
-                    fontFamily: "'DM Mono'",
-                    color: +delta < 0 ? C.green : C.red
-                  }}>
-                    {+delta > 0 ? "+" : ""}{delta}
-                  </div>
-                  <div style={{ fontSize: 10, color: C.muted }}>kg évol.</div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Graph */}
-          {chartData.length > 1 && (
-            <div className="card" style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, color: C.text }}>
-                Évolution du poids
-              </div>
-
-              <ResponsiveContainer width="100%" height={130}>
-                <LineChart data={chartData} margin={{ top: 5, right: 5, bottom: 0, left: -30 }}>
-                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: C.muted }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: C.muted }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
-                  <Tooltip contentStyle={tt2} labelStyle={{ color: C.text }} />
-                  <Line type="monotone" dataKey="poids" stroke={C.accent} strokeWidth={2} dot={{ fill: C.accent, r: 3 }} connectNulls />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {/* FORM */}
-          <div className="card" style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12, color: C.text }}>
-              Nouvelle mesure
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
-
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Date</label>
-                <input type="date" value={form.date} onChange={e => updf("date", e.target.value)} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Poids (kg)</label>
-                <input type="number" step="0.1" value={form.weight} onChange={e => updf("weight", e.target.value)} />
-              </div>
-
-              {/* ✅ AJOUT TAILLE */}
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Taille (cm)</label>
-                <input
-                  type="number"
-                  value={profile.height || ""}
-                  onChange={e => setProfile(p => ({ ...p, height: +e.target.value }))}
-                  placeholder="175"
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Tour de taille</label>
-                <input type="number" value={form.waist} onChange={e => updf("waist", e.target.value)} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Hanches</label>
-                <input type="number" value={form.hips} onChange={e => updf("hips", e.target.value)} />
-              </div>
-
-              <div>
-                <label style={{ fontSize: 11, color: C.muted }}>Poitrine</label>
-                <input type="number" value={form.chest} onChange={e => updf("chest", e.target.value)} />
-              </div>
-
-              <div style={{ display: "flex", alignItems: "flex-end" }}>
-                <button className="btn-primary" style={{ width: "100%" }} onClick={addEntry}>
-                  Enregistrer
-                </button>
-              </div>
-
-            </div>
-
-            <textarea
-              value={form.notes}
-              onChange={e => updf("notes", e.target.value)}
-              placeholder="Ressenti, contexte..."
-              rows={2}
-            />
-          </div>
-
-          {/* HISTORIQUE */}
-          {carnet.length > 0 && (
-            <div className="card" style={{ marginBottom: 12 }}>
-              <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12, color: C.text }}>
-                Historique
-              </div>
-
-              {carnet.slice(0, 15).map(e => (
-                <div key={e.id} style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  padding: "8px 0",
-                  borderBottom: `1px solid ${C.border}`
-                }}>
-                  <div>
-                    <div style={{ fontSize: 13 }}>{fmtShort(e.date)}</div>
-                    <div style={{ fontSize: 11, color: C.sub }}>
-                      {e.weight && `${e.weight}kg`}
-                    </div>
-                  </div>
-
-                  <button onClick={() => setCarnet(c => c.filter(x => x.id !== e.id))}>
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* ───────────────────────────── */}
-      {/* ⚙️ METAB */}
-      {/* ───────────────────────────── */}
-      {tab === "metab" && (
-        <MetabPage profile={profile} setProfile={setProfile} C={C} />
-      )}
-
+      {activeView==="mesures"&&<CarnetMesures carnet={carnet} setCarnet={setCarnet} profile={profile} C={C}/>}
+      {activeView==="metab"&&<MetabPage profile={profile} setProfile={setProfile} C={C}/>}
     </div>
   );
 }
+
+// ─── Carnet Mesures sub-tab ────────────────────────────────────────
+function CarnetMesures({carnet,setCarnet,profile,C}) {
+  const [form,setForm]=useState({date:todayStr(),weight:"",waist:"",hips:"",chest:"",notes:""});
+  const updf=(k,v)=>setForm(x=>({...x,[k]:v}));
+  function addEntry() {
+    if(!form.date) return;
+    const entry={...form,id:Date.now()};
+    Object.keys(entry).forEach(k=>{if(entry[k]==="")delete entry[k];});
+    setCarnet(c=>[entry,...c.filter(e=>e.date!==form.date)].sort((a,b)=>b.date.localeCompare(a.date)));
+    setForm(f=>({...f,weight:"",waist:"",hips:"",chest:"",notes:""}));
+  }
+  const chartData=[...carnet].reverse().slice(-30).map(e=>({date:fmtShort(e.date),poids:e.weight?+e.weight:undefined}));
+  const lastW=carnet.find(e=>e.weight);
+  const firstW=[...carnet].reverse().find(e=>e.weight);
+  const delta=lastW&&firstW&&lastW.id!==firstW.id?(+lastW.weight-+firstW.weight).toFixed(1):null;
+  // IMC uses profile.height (set in Métabolisme tab) — correctly uses both weight AND height
+  const bmi=(lastW&&profile.height&&profile.height>0)
+    ?(+lastW.weight/((profile.height/100)**2)).toFixed(1)
+    :null;
+  const tt2={background:C.card,border:`1px solid ${C.border}`,borderRadius:8,fontSize:12};
+  return (
+    <div style={{padding:"16px 16px 0",overflowY:"auto"}}>
+      {!profile.height&&(
+        <div style={{background:`${C.kcal}15`,border:`1px solid ${C.kcal}`,borderRadius:10,padding:"10px 14px",fontSize:12,color:C.kcal,marginBottom:12}}>
+          ⚠️ Renseigne ta taille dans l'onglet <strong>⚡ Métabolisme</strong> pour calculer l'IMC.
+        </div>
+      )}
+      {lastW&&(
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:14}}>
+          <div className="card" style={{textAlign:"center"}}>
+            <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:C.accent}}>{lastW.weight}</div>
+            <div style={{fontSize:10,color:C.muted,marginTop:2}}>kg</div>
+          </div>
+          {bmi&&(
+            <div className="card" style={{textAlign:"center"}}>
+              <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:bmi<18.5?C.carbs:bmi<25?C.green:bmi<30?C.kcal:C.red}}>{bmi}</div>
+              <div style={{fontSize:10,color:C.muted,marginTop:2}}>IMC</div>
+            </div>
+          )}
+          {delta&&(
+            <div className="card" style={{textAlign:"center"}}>
+              <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:+delta<0?C.green:C.red}}>{+delta>0?"+":""}{delta}</div>
+              <div style={{fontSize:10,color:C.muted,marginTop:2}}>kg évol.</div>
+            </div>
+          )}
+        </div>
+      )}
+      {chartData.length>1&&(
+        <div className="card" style={{marginBottom:12}}>
+          <div style={{fontSize:13,fontWeight:600,marginBottom:10,color:C.text}}>Évolution du poids</div>
+          <ResponsiveContainer width="100%" height={130}>
+            <LineChart data={chartData} margin={{top:5,right:5,bottom:0,left:-30}}>
+              <XAxis dataKey="date" tick={{fontSize:10,fill:C.muted}} axisLine={false} tickLine={false}/>
+              <YAxis tick={{fontSize:10,fill:C.muted}} axisLine={false} tickLine={false} domain={['auto','auto']}/>
+              <Tooltip contentStyle={tt2} labelStyle={{color:C.text}}/>
+              <Line type="monotone" dataKey="poids" name="Poids kg" stroke={C.accent} strokeWidth={2} dot={{fill:C.accent,r:3}} connectNulls/>
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <div className="card" style={{marginBottom:12}}>
+        <div style={{fontSize:14,fontWeight:600,marginBottom:12,color:C.text}}>Nouvelle mesure</div>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:8}}>
+          <div><label style={{fontSize:11,color:C.muted,display:"block",marginBottom:4}}>Date</label><input type="date" value={form.date} onChange={e=>updf("date",e.target.value)}/></div>
+          <div><label style={{fontSize:11,color:C.muted,display:"block",marginBottom:4}}>Poids (kg)</label><input type="number" step="0.1" value={form.weight} onChange={e=>updf("weight",e.target.value)} placeholder="70.5"/></div>
+          <div><label style={{fontSize:11,color:C.muted,display:"block",marginBottom:4}}>Tour de taille (cm)</label><input type="number" value={form.waist} onChange={e=>updf("waist",e.target.value)} placeholder="82"/></div>
+          <div><label style={{fontSize:11,color:C.muted,display:"block",marginBottom:4}}>Tour de hanches (cm)</label><input type="number" value={form.hips} onChange={e=>updf("hips",e.target.value)} placeholder="96"/></div>
+          <div><label style={{fontSize:11,color:C.muted,display:"block",marginBottom:4}}>Tour de poitrine (cm)</label><input type="number" value={form.chest} onChange={e=>updf("chest",e.target.value)} placeholder="90"/></div>
+          <div style={{display:"flex",alignItems:"flex-end"}}><button className="btn-primary" style={{width:"100%"}} onClick={addEntry}>Enregistrer</button></div>
+        </div>
+        <textarea value={form.notes} onChange={e=>updf("notes",e.target.value)} placeholder="Ressenti, contexte..." rows={2} style={{resize:"vertical"}}/>
+      </div>
+      {carnet.length>0&&(
+        <div className="card" style={{marginBottom:12}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div style={{fontSize:14,fontWeight:600,color:C.text}}>Historique</div>
+            <div style={{fontSize:11,color:C.muted,fontFamily:"'DM Mono'"}}>{carnet.length} entrées</div>
+          </div>
+          {carnet.slice(0,20).map(e=>(
+            <div key={e.id} style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",padding:"8px 0",borderBottom:`1px solid ${C.border}`}}>
+              <div>
+                <div style={{fontSize:13,fontWeight:500,color:C.text}}>{fmtShort(e.date)}</div>
+                <div style={{fontSize:11,fontFamily:"'DM Mono'",color:C.sub,marginTop:3}}>{e.weight&&`${e.weight}kg`}{e.waist&&` · T:${e.waist}cm`}{e.hips&&` · H:${e.hips}cm`}{e.chest&&` · P:${e.chest}cm`}</div>
+                {e.notes&&<div style={{fontSize:11,color:C.muted,marginTop:3,fontStyle:"italic"}}>{e.notes}</div>}
+              </div>
+              <button onClick={()=>setCarnet(c=>c.filter(x=>x.id!==e.id))} style={{background:"none",border:"none",color:C.muted,fontSize:18,cursor:"pointer"}}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── COACH PAGE ───────────────────────────────────────────────────
 function CoachPage({profile,journal,carnet,groqKey,date,C}) {
   const [sessions,setSessions]=useLS("nt_sessions",[]);
@@ -1225,7 +1071,7 @@ export default function App() {
         {tab==="journal"   &&<JournalPage entries={entries} totals={totals} profile={profile} addFood={addFood} removeFood={removeFood} groqKey={groqKey} C={C}/>}
         {tab==="dashboard" &&<DashboardPage journal={journal} profile={profile} date={date} C={C}/>}
         {tab==="coach"     &&<CoachPage profile={profile} journal={journal} carnet={carnet} groqKey={groqKey} date={date} C={C}/>}
-        {tab==="carnet"    &&<CarnetPage carnet={carnet} setCarnet={setCarnet} profile={profile} C={C}/>}
+        {tab==="carnet"    &&<CarnetPage carnet={carnet} setCarnet={setCarnet} profile={profile} setProfile={setProfile} C={C}/>}
         {tab==="settings"  &&<SettingsPage theme={themeKey} setTheme={setThemeKey} groqKey={groqKey} setGroqKey={setGroqKey} profile={profile} setProfile={setProfile} C={C}/>}
       </main>
 
