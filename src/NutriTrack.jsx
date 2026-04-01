@@ -177,11 +177,7 @@ function AddFoodModal({meal,onAdd,onClose,groqKey,C}) {
       });
       const d=await resp.json();
       if(d.error) throw new Error(d.error.message);
-      const raw=d.choices[0].message.content;
-      // Extract JSON robustly — find first { ... } block even if model adds text around it
-      const jsonMatch=raw.match(/\{[\s\S]*\}/);
-      if(!jsonMatch) throw new Error("Réponse IA invalide — réessaie");
-      const parsed=JSON.parse(jsonMatch[0]);
+      const parsed=JSON.parse(d.choices[0].message.content.replace(/```json|```/g,"").trim());
       setPreview({...parsed,portion_g:parsed.pour_g||100});setPortion(parsed.pour_g||100);
     } catch(e){setErr("Erreur OCR: "+e.message);}
     setLoading(false);
@@ -205,15 +201,10 @@ function AddFoodModal({meal,onAdd,onClose,groqKey,C}) {
     if(!searchQuery.trim()) return;
     setSearching(true);setErr("");
     try {
-      // API v2 - meilleur support CORS
-      const url=`https://world.openfoodfacts.org/api/v2/search?search_terms=${encodeURIComponent(searchQuery)}&fields=product_name,nutriments,code&page_size=10`;
-      const r=await fetch(url);
-      if(!r.ok) throw new Error(`Serveur indisponible (${r.status})`);
+      const r=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(searchQuery)}&json=1&page_size=8&fields=product_name,nutriments,code`);
       const d=await r.json();
-      const results=(d.products||[]).filter(p=>p.product_name&&p.nutriments);
-      if(results.length===0) setErr("Aucun résultat - essaie un autre terme ou la saisie manuelle");
-      else setSearchResults(results);
-    } catch(e){setErr("Recherche impossible - vérifie ta connexion ou utilise la saisie manuelle");}
+      setSearchResults((d.products||[]).filter(p=>p.nutriments&&p.product_name));
+    } catch{setErr("Recherche impossible");}
     setSearching(false);
   }
 
@@ -583,7 +574,27 @@ function MetabPage({profile,setProfile,C}) {
 }
 
 // ─── Carnet Page ──────────────────────────────────────────────────
-function CarnetPage({carnet,setCarnet,profile,C}) {
+function CarnetPage({carnet,setCarnet,profile,setProfile,C}) {
+  const [activeView,setActiveView]=useState("mesures");
+  const tabBtnStyle=(v)=>({flex:1,padding:"10px 4px",background:"none",border:"none",borderBottom:`2px solid ${activeView===v?C.accent:"transparent"}`,color:activeView===v?C.accent:C.sub,fontSize:11,fontFamily:"'DM Mono',monospace",cursor:"pointer",transition:"all 0.2s"});
+
+  return (
+    <div style={{display:"flex",flexDirection:"column"}}>
+      {/* Sub-tabs */}
+      <div style={{display:"flex",borderBottom:`1px solid ${C.border}`,padding:"0 16px",background:C.bg,flexShrink:0}}>
+        {[["mesures","📏 Mesures"],["metab","⚡ Métabolisme"]].map(([v,l])=>(
+          <button key={v} style={tabBtnStyle(v)} onClick={()=>setActiveView(v)}>{l}</button>
+        ))}
+      </div>
+
+      {activeView==="mesures"&&<CarnetMesures carnet={carnet} setCarnet={setCarnet} profile={profile} C={C}/>}
+      {activeView==="metab"&&<MetabPage profile={profile} setProfile={setProfile} C={C}/>}
+    </div>
+  );
+}
+
+// ─── Carnet Mesures sub-tab ────────────────────────────────────────
+function CarnetMesures({carnet,setCarnet,profile,C}) {
   const [form,setForm]=useState({date:todayStr(),weight:"",waist:"",hips:"",chest:"",notes:""});
   const updf=(k,v)=>setForm(x=>({...x,[k]:v}));
   function addEntry() {
@@ -597,15 +608,36 @@ function CarnetPage({carnet,setCarnet,profile,C}) {
   const lastW=carnet.find(e=>e.weight);
   const firstW=[...carnet].reverse().find(e=>e.weight);
   const delta=lastW&&firstW&&lastW.id!==firstW.id?(+lastW.weight-+firstW.weight).toFixed(1):null;
-  const bmi=lastW?(+lastW.weight/((profile.height/100)**2)).toFixed(1):null;
+  // IMC uses profile.height (set in Métabolisme tab) — correctly uses both weight AND height
+  const bmi=(lastW&&profile.height&&profile.height>0)
+    ?(+lastW.weight/((profile.height/100)**2)).toFixed(1)
+    :null;
   const tt2={background:C.card,border:`1px solid ${C.border}`,borderRadius:8,fontSize:12};
   return (
-    <div style={{padding:"16px 16px 0"}}>
+    <div style={{padding:"16px 16px 0",overflowY:"auto"}}>
+      {!profile.height&&(
+        <div style={{background:`${C.kcal}15`,border:`1px solid ${C.kcal}`,borderRadius:10,padding:"10px 14px",fontSize:12,color:C.kcal,marginBottom:12}}>
+          ⚠️ Renseigne ta taille dans l'onglet <strong>⚡ Métabolisme</strong> pour calculer l'IMC.
+        </div>
+      )}
       {lastW&&(
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,marginBottom:14}}>
-          <div className="card" style={{textAlign:"center"}}><div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:C.accent}}>{lastW.weight}</div><div style={{fontSize:10,color:C.muted,marginTop:2}}>kg</div></div>
-          {bmi&&<div className="card" style={{textAlign:"center"}}><div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:bmi<18.5?C.carbs:bmi<25?C.green:bmi<30?C.kcal:C.red}}>{bmi}</div><div style={{fontSize:10,color:C.muted,marginTop:2}}>IMC</div></div>}
-          {delta&&<div className="card" style={{textAlign:"center"}}><div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:+delta<0?C.green:C.red}}>{+delta>0?"+":""}{delta}</div><div style={{fontSize:10,color:C.muted,marginTop:2}}>kg évol.</div></div>}
+          <div className="card" style={{textAlign:"center"}}>
+            <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:C.accent}}>{lastW.weight}</div>
+            <div style={{fontSize:10,color:C.muted,marginTop:2}}>kg</div>
+          </div>
+          {bmi&&(
+            <div className="card" style={{textAlign:"center"}}>
+              <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:bmi<18.5?C.carbs:bmi<25?C.green:bmi<30?C.kcal:C.red}}>{bmi}</div>
+              <div style={{fontSize:10,color:C.muted,marginTop:2}}>IMC</div>
+            </div>
+          )}
+          {delta&&(
+            <div className="card" style={{textAlign:"center"}}>
+              <div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono'",color:+delta<0?C.green:C.red}}>{+delta>0?"+":""}{delta}</div>
+              <div style={{fontSize:10,color:C.muted,marginTop:2}}>kg évol.</div>
+            </div>
+          )}
         </div>
       )}
       {chartData.length>1&&(
@@ -635,12 +667,15 @@ function CarnetPage({carnet,setCarnet,profile,C}) {
       </div>
       {carnet.length>0&&(
         <div className="card" style={{marginBottom:12}}>
-          <div style={{fontSize:14,fontWeight:600,marginBottom:12,color:C.text}}>Historique</div>
-          {carnet.slice(0,15).map(e=>(
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div style={{fontSize:14,fontWeight:600,color:C.text}}>Historique</div>
+            <div style={{fontSize:11,color:C.muted,fontFamily:"'DM Mono'"}}>{carnet.length} entrées</div>
+          </div>
+          {carnet.slice(0,20).map(e=>(
             <div key={e.id} style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",padding:"8px 0",borderBottom:`1px solid ${C.border}`}}>
               <div>
                 <div style={{fontSize:13,fontWeight:500,color:C.text}}>{fmtShort(e.date)}</div>
-                <div style={{fontSize:11,fontFamily:"'DM Mono'",color:C.sub,marginTop:3}}>{e.weight&&`${e.weight}kg`}{e.waist&&` · T:${e.waist}cm`}{e.hips&&` · H:${e.hips}cm`}</div>
+                <div style={{fontSize:11,fontFamily:"'DM Mono'",color:C.sub,marginTop:3}}>{e.weight&&`${e.weight}kg`}{e.waist&&` · T:${e.waist}cm`}{e.hips&&` · H:${e.hips}cm`}{e.chest&&` · P:${e.chest}cm`}</div>
                 {e.notes&&<div style={{fontSize:11,color:C.muted,marginTop:3,fontStyle:"italic"}}>{e.notes}</div>}
               </div>
               <button onClick={()=>setCarnet(c=>c.filter(x=>x.id!==e.id))} style={{background:"none",border:"none",color:C.muted,fontSize:18,cursor:"pointer"}}>×</button>
@@ -749,11 +784,7 @@ Tu connais bien cette personne. Sois direct, bienveillant, précis. Donne des co
             {role:"user",content:`Analyse ma séance. JSON uniquement:\n{"resume":"","type":"","duree_min":0,"caloriesBurned":0,"intensite":"faible|modéré|élevé","points_positifs":[],"conseils":[],"muscles":[]}\n\nSéance: ${sessionText}`}
           ]})});
       const d=await resp.json();
-      if(d.error) throw new Error(d.error.message);
-      const rawSession=d.choices[0].message.content;
-      const sessionMatch=rawSession.match(/\{[\s\S]*\}/);
-      if(!sessionMatch) throw new Error("Réponse IA invalide");
-      const parsed=JSON.parse(sessionMatch[0]);
+      const parsed=JSON.parse(d.choices[0].message.content.replace(/```json|```/g,"").trim());
       setSessionResult(parsed);
       const newSession={id:Date.now(),date,...parsed,rawText:sessionText};
       setSessions(s=>[newSession,...s.slice(0,49)]);
@@ -1040,7 +1071,7 @@ export default function App() {
         {tab==="journal"   &&<JournalPage entries={entries} totals={totals} profile={profile} addFood={addFood} removeFood={removeFood} groqKey={groqKey} C={C}/>}
         {tab==="dashboard" &&<DashboardPage journal={journal} profile={profile} date={date} C={C}/>}
         {tab==="coach"     &&<CoachPage profile={profile} journal={journal} carnet={carnet} groqKey={groqKey} date={date} C={C}/>}
-        {tab==="carnet"    &&<CarnetPage carnet={carnet} setCarnet={setCarnet} profile={profile} C={C}/>}
+        {tab==="carnet"    &&<CarnetPage carnet={carnet} setCarnet={setCarnet} profile={profile} setProfile={setProfile} C={C}/>}
         {tab==="settings"  &&<SettingsPage theme={themeKey} setTheme={setThemeKey} groqKey={groqKey} setGroqKey={setGroqKey} profile={profile} setProfile={setProfile} C={C}/>}
       </main>
 
