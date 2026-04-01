@@ -169,7 +169,7 @@ function AddFoodModal({meal,onAdd,onClose,groqKey,C}) {
       const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file);});
       const resp=await fetch("https://api.groq.com/openai/v1/chat/completions",{
         method:"POST",headers:{"Authorization":`Bearer ${groqKey}`,"Content-Type":"application/json"},
-        body:JSON.stringify({model:"meta-llama/llama-4-scout-17b-16e-instruct",max_tokens:600,temperature:0.1,
+        body:JSON.stringify({model:"llama-3.3-70b-versatile",max_tokens:600,temperature:0.1,
           messages:[{role:"user",content:[
             {type:"image_url",image_url:{url:`data:${file.type||"image/jpeg"};base64,${b64}`}},
             {type:"text",text:`Analyse cette étiquette. JSON uniquement:\n{"nom_produit":"","pour_g":100,"kcal":0,"proteines_g":0,"glucides_g":0,"dont_sucres_g":0,"lipides_g":0,"fibres_g":0,"sel_g":0}\nkJ→kcal: /4.184`}
@@ -201,7 +201,7 @@ function AddFoodModal({meal,onAdd,onClose,groqKey,C}) {
     if(!searchQuery.trim()) return;
     setSearching(true);setErr("");
     try {
-      const r=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(searchQuery)}&json=1&page_size=8&fields=product_name,nutriments,code`);
+      const r = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(searchQuery)}&search_simple=1&action=process&json=1&page_size=8&fields=product_name,nutriments,code`);
       const d=await r.json();
       setSearchResults((d.products||[]).filter(p=>p.nutriments&&p.product_name));
     } catch{setErr("Recherche impossible");}
@@ -728,7 +728,7 @@ ${lastSessions.map(s=>`[${s.date}] ${s.type} ${s.duree_min}min — ${s.resume} (
 === MESURES ===
 ${carnet.slice(0,3).map(e=>`[${e.date}] ${e.weight||"?"}kg${e.waist?` T:${e.waist}cm`:""}`).join("\n")||"Aucune mesure."}
 
-Tu connais bien cette personne. Sois direct, bienveillant, précis. Donne des conseils actionnables. Réfère-toi à son historique. Réponds en français. Évite les réponses trop longues.`;
+Tu connais bien cette personne. Sois direct, bienveillant, précis. Donne des conseils actionnables. Réfère-toi à son historique. Réponds en français ou en anglais. Évite les réponses trop longues.`;
   }
 
   async function extractMemory(userMsg,aiResponse) {
@@ -773,6 +773,17 @@ Tu connais bien cette personne. Sois direct, bienveillant, précis. Donne des co
     recognitionRef.current=rec;rec.start();setIsRecording(true);
   }
 
+  function extractJSON(str) {
+  // Enlève les blocs markdown
+  let cleaned = str.replace(/```json\s*|\s*```/g, '');
+  // Cherche le premier { et le dernier }
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace === -1 || lastBrace === -1) throw new Error('No JSON object found');
+  const jsonStr = cleaned.slice(firstBrace, lastBrace + 1);
+  return JSON.parse(jsonStr);
+}
+
   async function analyzeSession() {
     if(!sessionText.trim()||!groqKey) return;
     setSessionLoading(true);
@@ -784,7 +795,7 @@ Tu connais bien cette personne. Sois direct, bienveillant, précis. Donne des co
             {role:"user",content:`Analyse ma séance. JSON uniquement:\n{"resume":"","type":"","duree_min":0,"caloriesBurned":0,"intensite":"faible|modéré|élevé","points_positifs":[],"conseils":[],"muscles":[]}\n\nSéance: ${sessionText}`}
           ]})});
       const d=await resp.json();
-      const parsed=JSON.parse(d.choices[0].message.content.replace(/```json|```/g,"").trim());
+      const parsed = extractJSON(d.choices[0].message.content);
       setSessionResult(parsed);
       const newSession={id:Date.now(),date,...parsed,rawText:sessionText};
       setSessions(s=>[newSession,...s.slice(0,49)]);
